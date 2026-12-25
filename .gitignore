@@ -1,0 +1,4 @@
+.agent-notes/
+__pycache__/
+*.pyc
+.DS_Store

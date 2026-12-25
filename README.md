@@ -63,7 +63,7 @@ curl -fsSL https://raw.githubusercontent.com/Anuphap2/antigravity-swarm-router/m
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Anuphap2/antigravity-swarm-router/main/install.ps1))) -TargetDir . -Uninstall
 ```
 
-Both installers preserve unrelated files inside `.agent/` and prompt before overwriting or removing `AGENTS.md` (pass `--force` / `-Force` for non-interactive mode).
+Both installers preserve unrelated files inside `.agent/`, preserve your installed Tier-1 preset during `--update` / `-Update` (unless you pass an explicit `--preset` / `-Preset`), and prompt before overwriting or removing `AGENTS.md` (pass `--force` / `-Force` for non-interactive mode).
 
 </details>
 
@@ -86,7 +86,7 @@ Or target a single tier directly: `/board-updater`, `/test-runner`, `/system-arc
 | **Primary Pool Drain** | Board & test runs consume `Hydrogen`/`Neon` | Isolated Tier 1 (`Argon` / `Claude Low`) -> **0% primary drain** |
 | **Test Log Handling** | Coder reads full verbose test logs | `test-runner` strips passing noise -> `file:line` + error only |
 | **Cross-Worker Handoffs** | Repeated specs or whole-file reads | `#seq` references + `file_path:startLine-endLine` |
-| **Worker Lifecycle** | Cold-spawn per task; blocking board waits | **Warm Tier-1 reuse**, **async board updates**, **micro-task bypass** |
+| **Worker Lifecycle** | Cold-spawn per task; blocking board waits | **Two-Tier Fast-Path** (0–1 spawn on small fixes), **warm Tier-1 reuse**, **async board** |
 | **Stalls & Failures** | May retry/loop or hang silently (`waiting`) | **1-strike Fail-Fast** + **Silent-Stall Watchdog** + **Fallback Pool** |
 
 ### Measured Benchmarks (Reproducible)
@@ -99,6 +99,8 @@ Or target a single tier directly: `/board-updater`, `/test-runner`, `/system-arc
 | **Verbose Test Log (`test-runner`)** | 2,019–3,036 chars raw log | **297 chars** (`[FAIL]`) / **117 chars** (`[OK]`) | **-85.3% to -94.2% log size** |
 | **Cross-Worker Handoff Brief** | 1,245 chars (full spec) | **308 chars** (`read_board{seqs:[7]}`) | **-75.3% handoff size** |
 | **1–2 File Fix (Single-Worker Threshold)** | 59s / 2 workers (2-stage split) | **34s / 1 worker** (with test pass) | **42.4% faster, -50% workers** |
+| **v2 Prompt Footprint (`AGENTS.md` + 5 skills)** | 12,766 chars (~3,191 est tok) | **5,903 chars (~1,475 est tok)** | **-53.8% total (`AGENTS.md` -56.0%)** |
+| **v2 Fast-Path A/B (`setup-bench.py`, `transcript.jsonl`)** | 49.0s / 105,446 non-cache tok / 3 spawns | **15.0s / 38,426 non-cache tok / 1 spawn** | **-69.4% time (3.27× faster), -63.6% tokens** |
 | **Single Small Board Task Latency (Trade-off)** | **11s** (`Hydrogen`) | 18s (`Claude`) / 39s (`Argon`) / 13s (`3.8 Flash`) | **+2s to +28s** on 1-off cold task |
 
 ### Production Case Study (`seat-lock-demo` — 19 Unit Tests + Live UI)
