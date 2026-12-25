@@ -37,8 +37,8 @@ Run a temporary Swarm smoke test in a new temp directory (clean it up after):
 
 | Check | Expected Pass Condition | If It Fails |
 | :--- | :--- | :--- |
-| **Board Update (`TIER_LOW`)** | Edits file accurately **and** posts `@coordinator [done] [OK]` | If it edits silently without `post_message` (Stuck-Worker bug), switch `TIER_LOW` to `claude-sonnet-5-5-low` or `gemini-3.8-flash-low` |
-| **Test Runner (`TIER_LOW`)** | Extracts only failing test name + `file:line` + core error (compressed >=70% vs raw log) | Switch `test-runner` model in `AGENTS.md` |
+| **Board Update (`TIER_LOW`)** | Edits file accurately **and** posts `@coordinator [done] [OK]` | If it edits silently without `post_message` (Stuck-Worker bug), switch `TIER_LOW` to another live model from `swarm{action: "models", all: true}` (e.g., `gemini-helium-low`, `claude-sonnet-5-5-low`, or `gemini-3-flash`) |
+| **Test Runner (`TIER_LOW`)** | Extracts only failing test name + `file:line` + core error (compressed >=70% vs raw log) | Switch `test-runner` model in `AGENTS.md` (or set to `ask`) |
 | **Fail-Fast Escalation** | Stops in **1 turn** with `@coordinator [ERROR] ... -> ESCALATE(...)` | Check `.agent/skills/board-updater/SKILL.md` is loaded |
 
-*Tested on Antigravity (Nov 2026) — `gpt-oss-120b-medium` was observed failing the `post_message` compliance check (silent `waiting`), whereas `gemini-4-argon-low`, `claude-sonnet-5-5-low`, and `gemini-3.8-flash-low` passed.*
+*Verified on Antigravity — `gpt-oss-120b-medium` was observed failing the `post_message` compliance check (silent `waiting`), whereas `gemini-helium-low`, `claude-sonnet-5-5-low`, and `gemini-3-flash` passed.*

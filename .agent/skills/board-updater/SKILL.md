@@ -1,7 +1,7 @@
 ---
 name: board-updater
 description: T1 worker: boards, status logs, summaries, formatting.
-model: gemini-4-argon-low
+model: ask
 tier: 1
 ---
 

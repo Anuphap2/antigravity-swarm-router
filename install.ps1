@@ -1,7 +1,10 @@
 param(
     [string]$TargetDir = ".",
-    [ValidateSet("quota-saver", "balanced", "speed-first")]
-    [string]$Preset = "quota-saver",
+    [ValidateSet("ask", "helium-neon", "balanced", "speed-first", "quota-saver")]
+    [string]$Preset = "ask",
+    [string]$TierLow = "",
+    [string]$TierArch = "",
+    [string]$TierCoder = "",
     [switch]$Update,
     [switch]$Uninstall,
     [switch]$Force
@@ -11,29 +14,42 @@ $ErrorActionPreference = "Stop"
 
 $RepoZipUrl = "https://github.com/Anuphap2/antigravity-swarm-router/archive/refs/heads/main.zip"
 $RouterSkills = @("swarm-router", "board-updater", "test-runner", "system-architect", "deep-coder")
-$PresetMap = @{
-    "quota-saver" = "gemini-4-argon-low"
-    "balanced"    = "claude-sonnet-5-5-low"
-    "speed-first" = "gemini-3.8-flash-low"
+
+if ($Preset -eq "quota-saver") {
+    Write-Warning "Preset 'quota-saver' (legacy argon) is deprecated; using 'ask' dynamic selection instead."
+    $Preset = "ask"
 }
-$TierLowModel = $PresetMap[$Preset]
+
+$PresetMap = @{
+    "ask"         = @{ Low = "ask";                   Arch = "ask";                    Coder = "ask" }
+    "helium-neon" = @{ Low = "gemini-helium-low";     Arch = "gemini-helium-high";     Coder = "gemini-4-neon-high" }
+    "balanced"    = @{ Low = "claude-sonnet-5-5-low"; Arch = "gemini-4-hydrogen-high"; Coder = "gemini-4-neon-high" }
+    "speed-first" = @{ Low = "gemini-3-flash";        Arch = "gemini-4-hydrogen-high"; Coder = "gemini-4-neon-high" }
+}
+
+$TierLowModel = $PresetMap[$Preset].Low
+$TierArchModel = $PresetMap[$Preset].Arch
+$TierCoderModel = $PresetMap[$Preset].Coder
 $PresetExplicit = $PSBoundParameters.ContainsKey("Preset")
 
-function Get-InstalledTierLowModel {
+function Get-InstalledTierModel {
     param(
-        [string]$TargetRoot
+        [string]$TargetRoot,
+        [string]$TierVar,
+        [string[]]$FallbackSkills
     )
 
     $AgentsPath = Join-Path $TargetRoot "AGENTS.md"
     if (Test-Path -LiteralPath $AgentsPath) {
+        $Pattern = '^\|\s*[^|]+\|\s*`' + [regex]::Escape($TierVar) + '`\s*\|\s*`([^`\s]+)`\s*\|[^|]*\|'
         foreach ($Line in [System.IO.File]::ReadAllLines($AgentsPath)) {
-            if ($Line -match '^\|\s*[^|]+\|\s*`TIER_LOW`\s*\|\s*`([^`\s]+)`\s*\|[^|]*\|') {
+            if ($Line -match $Pattern) {
                 return $Matches[1]
             }
         }
     }
 
-    foreach ($Skill in @("board-updater", "test-runner")) {
+    foreach ($Skill in $FallbackSkills) {
         $SkillMd = Join-Path $TargetRoot ".agent\skills\$Skill\SKILL.md"
         if (Test-Path -LiteralPath $SkillMd) {
             foreach ($Line in [System.IO.File]::ReadAllLines($SkillMd)) {
@@ -126,15 +142,14 @@ try {
     if ($Update) {
         Write-Host "[INFO] Update mode: preserving existing AGENTS.md"
         if (-not $PresetExplicit) {
-            $DetectedModel = Get-InstalledTierLowModel -TargetRoot $ResolvedTarget
-            if ($DetectedModel) {
-                $TierLowModel = $DetectedModel
-                $PresetLabel = "preserved ($TierLowModel)"
-                Write-Host "[INFO] Preserving Tier 1 model: $TierLowModel"
-            } else {
-                $TierLowModel = "gemini-4-argon-low"
-                $PresetLabel = "quota-saver"
-            }
+            $DetectedLow = Get-InstalledTierModel -TargetRoot $ResolvedTarget -TierVar "TIER_LOW" -FallbackSkills @("board-updater", "test-runner")
+            $DetectedArch = Get-InstalledTierModel -TargetRoot $ResolvedTarget -TierVar "TIER_ARCHITECT" -FallbackSkills @("system-architect")
+            $DetectedCoder = Get-InstalledTierModel -TargetRoot $ResolvedTarget -TierVar "TIER_CODER" -FallbackSkills @("deep-coder")
+            if ($DetectedLow) { $TierLowModel = $DetectedLow }
+            if ($DetectedArch) { $TierArchModel = $DetectedArch }
+            if ($DetectedCoder) { $TierCoderModel = $DetectedCoder }
+            $PresetLabel = "preserved (T1=$TierLowModel, T2=$TierArchModel, T3=$TierCoderModel)"
+            Write-Host "[INFO] Preserving models: T1=$TierLowModel, T2=$TierArchModel, T3=$TierCoderModel"
         }
     } elseif ((Test-Path -LiteralPath $TargetAgents) -and -not $Force) {
         $Answer = Read-Host "[WARN] $TargetAgents already exists. Overwrite? [y/N]"
@@ -151,10 +166,26 @@ try {
         Write-Host "[OK] Installed $TargetAgents"
     }
 
-    if ($InstalledAgents -and ($TierLowModel -ne "gemini-4-argon-low")) {
+    if ($TierLow) { $TierLowModel = $TierLow }
+    if ($TierArch) { $TierArchModel = $TierArch }
+    if ($TierCoder) { $TierCoderModel = $TierCoder }
+    if ($TierLow -or $TierArch -or $TierCoder) {
+        $PresetLabel = "custom (T1=$TierLowModel, T2=$TierArchModel, T3=$TierCoderModel)"
+    }
+
+    if ($InstalledAgents) {
         $Content = [System.IO.File]::ReadAllText($TargetAgents)
-        [System.IO.File]::WriteAllText($TargetAgents, $Content.Replace("gemini-4-argon-low", $TierLowModel), [System.Text.UTF8Encoding]::new($false))
-        Write-Host "[OK] Applied preset '$Preset' ($TierLowModel) to AGENTS.md"
+        if ($TierLowModel -ne "ask") {
+            $Content = $Content.Replace('| T1 | `TIER_LOW` | `ask` |', "| T1 | ``TIER_LOW`` | ``$TierLowModel`` |")
+        }
+        if ($TierArchModel -ne "ask") {
+            $Content = $Content.Replace('| T2 | `TIER_ARCHITECT` | `ask` |', "| T2 | ``TIER_ARCHITECT`` | ``$TierArchModel`` |")
+        }
+        if ($TierCoderModel -ne "ask") {
+            $Content = $Content.Replace('| T3 | `TIER_CODER` | `ask` |', "| T3 | ``TIER_CODER`` | ``$TierCoderModel`` |")
+        }
+        [System.IO.File]::WriteAllText($TargetAgents, $Content, [System.Text.UTF8Encoding]::new($false))
+        Write-Host "[OK] Configured models in AGENTS.md (T1=$TierLowModel, T2=$TierArchModel, T3=$TierCoderModel)"
     }
 
     $TargetSkillsRoot = Join-Path $ResolvedTarget ".agent\skills"
@@ -168,10 +199,36 @@ try {
                 New-Item -ItemType Directory -Path $DstSkill -Force | Out-Null
             }
             Copy-Item -Path (Join-Path $SrcSkill "*") -Destination $DstSkill -Recurse -Force
-            if (($TierLowModel -ne "gemini-4-argon-low") -and ($Skill -in @("swarm-router", "board-updater", "test-runner"))) {
-                $SkillMd = Join-Path $DstSkill "SKILL.md"
-                $SkillText = [System.IO.File]::ReadAllText($SkillMd)
-                [System.IO.File]::WriteAllText($SkillMd, $SkillText.Replace("gemini-4-argon-low", $TierLowModel), [System.Text.UTF8Encoding]::new($false))
+            $SkillMd = Join-Path $DstSkill "SKILL.md"
+            $SkillText = [System.IO.File]::ReadAllText($SkillMd)
+            $Updated = $false
+
+            if ($Skill -eq "swarm-router") {
+                if ($TierLowModel -ne "ask") {
+                    $SkillText = $SkillText.Replace('`TIER_LOW` = `ask`', "``TIER_LOW`` = ``$TierLowModel``")
+                    $Updated = $true
+                }
+                if ($TierArchModel -ne "ask") {
+                    $SkillText = $SkillText.Replace('`TIER_ARCHITECT` = `ask`', "``TIER_ARCHITECT`` = ``$TierArchModel``")
+                    $Updated = $true
+                }
+                if ($TierCoderModel -ne "ask") {
+                    $SkillText = $SkillText.Replace('`TIER_CODER` = `ask`', "``TIER_CODER`` = ``$TierCoderModel``")
+                    $Updated = $true
+                }
+            } elseif (($Skill -in @("board-updater", "test-runner")) -and ($TierLowModel -ne "ask")) {
+                $SkillText = $SkillText.Replace("model: ask", "model: $TierLowModel")
+                $Updated = $true
+            } elseif (($Skill -eq "system-architect") -and ($TierArchModel -ne "ask")) {
+                $SkillText = $SkillText.Replace("model: ask", "model: $TierArchModel")
+                $Updated = $true
+            } elseif (($Skill -eq "deep-coder") -and ($TierCoderModel -ne "ask")) {
+                $SkillText = $SkillText.Replace("model: ask", "model: $TierCoderModel")
+                $Updated = $true
+            }
+
+            if ($Updated) {
+                [System.IO.File]::WriteAllText($SkillMd, $SkillText, [System.Text.UTF8Encoding]::new($false))
             }
             Write-Host "[OK] Installed $DstSkill"
         }

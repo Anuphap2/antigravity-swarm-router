@@ -61,24 +61,39 @@ jobs:
           test "$rc" -ne 0
           rm -rf "$T" /tmp/bench_out.txt
 
-      - name: Test install.sh presets, --update, and --uninstall
+      - name: Test install.sh ask default, presets, custom tiers, --update, and --uninstall
         run: |
           set -e
           T="$(mktemp -d)"
           trap 'rm -rf "$T"' EXIT
 
-          bash ./install.sh "$T" --preset balanced
-          grep -q "claude-sonnet-5-5-low" "$T/AGENTS.md"
+          # Default install: Ask-First dynamic mode
+          bash ./install.sh "$T"
+          grep -Fq '| T1 | `TIER_LOW` | `ask` |' "$T/AGENTS.md"
+          grep -q "model: ask" "$T/.agent/skills/board-updater/SKILL.md"
+          grep -q "model: ask" "$T/.agent/skills/test-runner/SKILL.md"
+          grep -q "model: ask" "$T/.agent/skills/system-architect/SKILL.md"
+          grep -q "model: ask" "$T/.agent/skills/deep-coder/SKILL.md"
+          grep -Fq '`TIER_LOW` = `ask`' "$T/.agent/skills/swarm-router/SKILL.md"
+
+          # Preset install: balanced
+          bash ./install.sh "$T" --preset balanced --force
+          grep -Fq '| T1 | `TIER_LOW` | `claude-sonnet-5-5-low` |' "$T/AGENTS.md"
           grep -q "model: claude-sonnet-5-5-low" "$T/.agent/skills/board-updater/SKILL.md"
           grep -q "model: claude-sonnet-5-5-low" "$T/.agent/skills/test-runner/SKILL.md"
+          grep -q "model: gemini-4-hydrogen-high" "$T/.agent/skills/system-architect/SKILL.md"
+          grep -q "model: gemini-4-neon-high" "$T/.agent/skills/deep-coder/SKILL.md"
           grep -Fq '`TIER_LOW` = `claude-sonnet-5-5-low`' "$T/.agent/skills/swarm-router/SKILL.md"
 
+          # Update preserves installed models
           bash ./install.sh "$T" --update
-          grep -q "claude-sonnet-5-5-low" "$T/AGENTS.md"
           grep -q "model: claude-sonnet-5-5-low" "$T/.agent/skills/board-updater/SKILL.md"
           grep -q "model: claude-sonnet-5-5-low" "$T/.agent/skills/test-runner/SKILL.md"
+          grep -q "model: gemini-4-hydrogen-high" "$T/.agent/skills/system-architect/SKILL.md"
+          grep -q "model: gemini-4-neon-high" "$T/.agent/skills/deep-coder/SKILL.md"
           grep -Fq '`TIER_LOW` = `claude-sonnet-5-5-low`' "$T/.agent/skills/swarm-router/SKILL.md"
 
+          # Update with custom AGENTS.md + missing skill preserves models from remaining skills
           echo "CUSTOM_AGENTS" > "$T/AGENTS.md"
           mkdir -p "$T/.agent/skills/custom-skill"
           echo "KEEP" > "$T/.agent/skills/custom-skill/SKILL.md"
@@ -88,16 +103,19 @@ jobs:
           test "$(cat "$T/AGENTS.md")" = "CUSTOM_AGENTS"
           test "$(cat "$T/.agent/skills/custom-skill/SKILL.md")" = "KEEP"
           test -f "$T/.agent/skills/test-runner/SKILL.md"
-          grep -q "model: claude-sonnet-5-5-low" "$T/.agent/skills/board-updater/SKILL.md"
           grep -q "model: claude-sonnet-5-5-low" "$T/.agent/skills/test-runner/SKILL.md"
           grep -Fq '`TIER_LOW` = `claude-sonnet-5-5-low`' "$T/.agent/skills/swarm-router/SKILL.md"
 
-          bash ./install.sh "$T" --update --preset quota-saver
+          # Update with explicit preset (helium-neon) and per-tier override
+          bash ./install.sh "$T" --update --preset helium-neon --tier-coder claude-opus-5-5-high
           test "$(cat "$T/AGENTS.md")" = "CUSTOM_AGENTS"
-          grep -q "model: gemini-4-argon-low" "$T/.agent/skills/board-updater/SKILL.md"
-          grep -q "model: gemini-4-argon-low" "$T/.agent/skills/test-runner/SKILL.md"
-          grep -Fq '`TIER_LOW` = `gemini-4-argon-low`' "$T/.agent/skills/swarm-router/SKILL.md"
+          grep -q "model: gemini-helium-low" "$T/.agent/skills/board-updater/SKILL.md"
+          grep -q "model: gemini-helium-low" "$T/.agent/skills/test-runner/SKILL.md"
+          grep -q "model: gemini-helium-high" "$T/.agent/skills/system-architect/SKILL.md"
+          grep -q "model: claude-opus-5-5-high" "$T/.agent/skills/deep-coder/SKILL.md"
+          grep -Fq '`TIER_CODER` = `claude-opus-5-5-high`' "$T/.agent/skills/swarm-router/SKILL.md"
 
+          # Uninstall keeps custom skills and respects --force for AGENTS.md
           bash ./install.sh "$T" --uninstall
           test -f "$T/AGENTS.md"
           test -f "$T/.agent/skills/custom-skill/SKILL.md"
@@ -112,23 +130,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Test install.ps1 presets, -Update, and -Uninstall
+      - name: Test install.ps1 ask default, presets, custom tiers, -Update, and -Uninstall
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $t = Join-Path $env:TEMP ("ci-ps-" + [Guid]::NewGuid().ToString("N"))
           New-Item -ItemType Directory -Path $t -Force | Out-Null
           try {
-            ./install.ps1 -TargetDir $t -Preset speed-first
-            if (-not (Select-String -Path "$t\AGENTS.md" -Pattern "gemini-3.8-flash-low" -Quiet)) { throw "Missing speed-first in AGENTS.md" }
-            if (-not (Select-String -Path "$t\.agent\skills\board-updater\SKILL.md" -Pattern "model: gemini-3.8-flash-low" -Quiet)) { throw "Missing speed-first in board-updater" }
-            if (-not (Select-String -Path "$t\.agent\skills\swarm-router\SKILL.md" -SimpleMatch '`TIER_LOW` = `gemini-3.8-flash-low`' -Quiet)) { throw "Missing speed-first in swarm-router" }
+            ./install.ps1 -TargetDir $t
+            if (-not (Select-String -Path "$t\AGENTS.md" -SimpleMatch '| T1 | `TIER_LOW` | `ask` |' -Quiet)) { throw "Missing default ask in AGENTS.md" }
+            if (-not (Select-String -Path "$t\.agent\skills\board-updater\SKILL.md" -Pattern "model: ask" -Quiet)) { throw "Missing default ask in board-updater" }
+
+            ./install.ps1 -TargetDir $t -Preset speed-first -Force
+            if (-not (Select-String -Path "$t\AGENTS.md" -Pattern "gemini-3-flash" -Quiet)) { throw "Missing speed-first in AGENTS.md" }
+            if (-not (Select-String -Path "$t\.agent\skills\board-updater\SKILL.md" -Pattern "model: gemini-3-flash" -Quiet)) { throw "Missing speed-first in board-updater" }
+            if (-not (Select-String -Path "$t\.agent\skills\swarm-router\SKILL.md" -SimpleMatch '`TIER_LOW` = `gemini-3-flash`' -Quiet)) { throw "Missing speed-first in swarm-router" }
 
             ./install.ps1 -TargetDir $t -Update
-            if (-not (Select-String -Path "$t\AGENTS.md" -Pattern "gemini-3.8-flash-low" -Quiet)) { throw "Update lost speed-first in AGENTS.md" }
-            if (-not (Select-String -Path "$t\.agent\skills\board-updater\SKILL.md" -Pattern "model: gemini-3.8-flash-low" -Quiet)) { throw "Update lost speed-first in board-updater" }
-            if (-not (Select-String -Path "$t\.agent\skills\test-runner\SKILL.md" -Pattern "model: gemini-3.8-flash-low" -Quiet)) { throw "Update lost speed-first in test-runner" }
-            if (-not (Select-String -Path "$t\.agent\skills\swarm-router\SKILL.md" -SimpleMatch '`TIER_LOW` = `gemini-3.8-flash-low`' -Quiet)) { throw "Update lost speed-first in swarm-router" }
+            if (-not (Select-String -Path "$t\.agent\skills\board-updater\SKILL.md" -Pattern "model: gemini-3-flash" -Quiet)) { throw "Update lost speed-first in board-updater" }
+            if (-not (Select-String -Path "$t\.agent\skills\test-runner\SKILL.md" -Pattern "model: gemini-3-flash" -Quiet)) { throw "Update lost speed-first in test-runner" }
+            if (-not (Select-String -Path "$t\.agent\skills\swarm-router\SKILL.md" -SimpleMatch '`TIER_LOW` = `gemini-3-flash`' -Quiet)) { throw "Update lost speed-first in swarm-router" }
 
             Set-Content -Path "$t\AGENTS.md" -Value "CUSTOM_AGENTS"
             New-Item -ItemType Directory -Path "$t\.agent\skills\custom-skill" -Force | Out-Null
@@ -139,15 +160,13 @@ jobs:
             if ((Get-Content "$t\AGENTS.md" -Raw).Trim() -ne "CUSTOM_AGENTS") { throw "Update overwrote AGENTS.md" }
             if (-not (Test-Path "$t\.agent\skills\test-runner\SKILL.md")) { throw "Update did not restore test-runner" }
             if (-not (Test-Path "$t\.agent\skills\custom-skill\SKILL.md")) { throw "Update removed custom skill" }
-            if (-not (Select-String -Path "$t\.agent\skills\board-updater\SKILL.md" -Pattern "model: gemini-3.8-flash-low" -Quiet)) { throw "Update with CUSTOM_AGENTS lost speed-first in board-updater" }
-            if (-not (Select-String -Path "$t\.agent\skills\test-runner\SKILL.md" -Pattern "model: gemini-3.8-flash-low" -Quiet)) { throw "Update with CUSTOM_AGENTS lost speed-first in restored test-runner" }
-            if (-not (Select-String -Path "$t\.agent\skills\swarm-router\SKILL.md" -SimpleMatch '`TIER_LOW` = `gemini-3.8-flash-low`' -Quiet)) { throw "Update with CUSTOM_AGENTS lost speed-first in swarm-router" }
+            if (-not (Select-String -Path "$t\.agent\skills\test-runner\SKILL.md" -Pattern "model: gemini-3-flash" -Quiet)) { throw "Update with CUSTOM_AGENTS lost speed-first in restored test-runner" }
 
-            ./install.ps1 -TargetDir $t -Update -Preset quota-saver
+            ./install.ps1 -TargetDir $t -Update -Preset helium-neon -TierCoder claude-opus-5-5-high
             if ((Get-Content "$t\AGENTS.md" -Raw).Trim() -ne "CUSTOM_AGENTS") { throw "Update -Preset overwrote AGENTS.md" }
-            if (-not (Select-String -Path "$t\.agent\skills\board-updater\SKILL.md" -Pattern "model: gemini-4-argon-low" -Quiet)) { throw "Update -Preset quota-saver did not switch board-updater" }
-            if (-not (Select-String -Path "$t\.agent\skills\test-runner\SKILL.md" -Pattern "model: gemini-4-argon-low" -Quiet)) { throw "Update -Preset quota-saver did not switch test-runner" }
-            if (-not (Select-String -Path "$t\.agent\skills\swarm-router\SKILL.md" -SimpleMatch '`TIER_LOW` = `gemini-4-argon-low`' -Quiet)) { throw "Update -Preset quota-saver did not switch swarm-router" }
+            if (-not (Select-String -Path "$t\.agent\skills\board-updater\SKILL.md" -Pattern "model: gemini-helium-low" -Quiet)) { throw "Update -Preset helium-neon did not switch board-updater" }
+            if (-not (Select-String -Path "$t\.agent\skills\system-architect\SKILL.md" -Pattern "model: gemini-helium-high" -Quiet)) { throw "Update -Preset helium-neon did not switch system-architect" }
+            if (-not (Select-String -Path "$t\.agent\skills\deep-coder\SKILL.md" -Pattern "model: claude-opus-5-5-high" -Quiet)) { throw "Update -TierCoder did not switch deep-coder" }
 
             ./install.ps1 -TargetDir $t -Uninstall -Force
             if (Test-Path "$t\AGENTS.md") { throw "Uninstall -Force did not remove AGENTS.md" }

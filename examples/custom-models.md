@@ -1,35 +1,54 @@
 # Customizing Model Mappings
 
-Edit the **Model Configuration** and **Fallback Quota Pool** tables at the top of `AGENTS.md`, or pick a built-in preset at install time (`--preset quota-saver | balanced | speed-first`):
+By default (`ask`), `antigravity-swarm-router` **never hardcodes unavailable models**. Before spawning workers, it runs `swarm{action: "models", all: true}` and **asks you** which live models to use for `TIER_LOW`, `TIER_ARCHITECT`, and `TIER_CODER`.
 
-| Tier | Variable | Default (`quota-saver`) | `balanced` | `speed-first` |
-| :--- | :--- | :--- | :--- | :--- |
-| Tier 1 (`board-updater` & `test-runner`) | `TIER_LOW` | `gemini-4-argon-low` | `claude-sonnet-5-5-low` | `gemini-3.8-flash-low` |
-| Tier 2 (`system-architect`) | `TIER_ARCHITECT` | `gemini-4-hydrogen-high` | `gemini-4-hydrogen-high` | `gemini-4-hydrogen-high` |
-| Tier 3 (`deep-coder`) | `TIER_CODER` | `gemini-4-neon-high` | `gemini-4-neon-high` | `gemini-4-neon-high` |
+If you prefer to pin models so the router skips asking, either edit the top table in `AGENTS.md` or install with a preset / custom per-tier flags:
 
-## 1. Check Available Models & Live Quotas
+## 1. Built-In Install Presets
+
+```bash
+# Bash (default is --preset ask)
+bash install.sh . --preset helium-neon
+bash install.sh . --preset balanced
+bash install.sh . --preset speed-first
+
+# Or pin any exact model IDs per tier:
+bash install.sh . --tier-low gemini-helium-low --tier-arch gemini-helium-high --tier-coder gemini-4-neon-high
+```
+
+```powershell
+# PowerShell (default is -Preset ask)
+.\install.ps1 -TargetDir . -Preset helium-neon
+.\install.ps1 -TargetDir . -TierLow gemini-helium-low -TierArch gemini-helium-high -TierCoder gemini-4-neon-high
+```
+
+| Tier | Variable | `ask` *(default)* | `helium-neon` | `balanced` | `speed-first` |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Tier 1 (`board-updater` & `test-runner`) | `TIER_LOW` | `ask` (live picker) | `gemini-helium-low` | `claude-sonnet-5-5-low` | `gemini-3-flash` |
+| Tier 2 (`system-architect`) | `TIER_ARCHITECT` | `ask` (live picker) | `gemini-helium-high` | `gemini-4-hydrogen-high` | `gemini-4-hydrogen-high` |
+| Tier 3 (`deep-coder`) | `TIER_CODER` | `ask` (live picker) | `gemini-4-neon-high` | `gemini-4-neon-high` | `gemini-4-neon-high` |
+
+## 2. Check Available Models & Live Quotas
 
 ```text
 swarm{action: "models", all: true}
 ```
 
-Inspect `quotas.<model_id>.quota_remaining`. Pick a Tier 1 model in a **separate quota bucket** from Tier 2/3 so routine board updates and test runs do not drain your heavy-coding pool.
+Inspect the returned `models` list (and `quotas` if available). Pick a Tier 1 model in a **lightweight or separate quota bucket** from Tier 2/3 so routine board updates and verbose test runs do not drain your heavy-coding model.
 
-## 2. Example: Cross-Provider Fallback Mapping
+## 3. Example: Cross-Provider Pinned Mapping (`AGENTS.md`)
 
 ```markdown
-| Tier | Variable | Model ID | Skill Path | Primary Scope |
-| :--- | :--- | :--- | :--- | :--- |
-| Tier 1 (Board) | `TIER_LOW` | `claude-sonnet-5-5-low` | `.agent/skills/board-updater/SKILL.md` | Board updates, card moves, status summaries, formatting |
-| Tier 1 (Tests) | `TIER_LOW` | `claude-sonnet-5-5-low` | `.agent/skills/test-runner/SKILL.md` | Run tests/linters/builds, strip noise, return only failing stack trace |
-| Tier 2 (Architect) | `TIER_ARCHITECT` | `claude-sonnet-5-5-medium` | `.agent/skills/system-architect/SKILL.md` | Architecture design, DB modeling, root-cause analysis, multi-worker spec split |
-| Tier 3 (Deep Coder) | `TIER_CODER` | `claude-opus-5-5-high` | `.agent/skills/deep-coder/SKILL.md` | Multi-file refactoring, complex algorithms, concurrency/perf fixes, deep code reviews |
+| Tier | Var | Model ID | Skills / Scope |
+|---|---|---|---|
+| T1 | `TIER_LOW` | `claude-sonnet-5-5-low` | `board-updater`, `test-runner` (boards, summaries, verbose tests) |
+| T2 | `TIER_ARCHITECT` | `claude-sonnet-5-5-medium` | `system-architect` (design, DB, RCA, line-range split) |
+| T3 | `TIER_CODER` | `claude-opus-5-5-high` | `deep-coder` (refactors, algorithms, concurrency/perf, review) |
 ```
 
-## 3. Sync Skill Frontmatter (Optional)
+## 4. Sync Skill Frontmatter (Optional)
 
-If your runtime reads `model:` directly from each `SKILL.md`, mirror the change in:
+If your runtime reads `model:` directly from each `SKILL.md`, mirror the change (or leave `model: ask` for dynamic selection) in:
 
 - `.agent/skills/board-updater/SKILL.md`
 - `.agent/skills/test-runner/SKILL.md`

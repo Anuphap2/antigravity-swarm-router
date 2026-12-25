@@ -1,7 +1,7 @@
 ---
 name: test-runner
 description: T1 worker: runs tests/linters/builds, returns failing traces only.
-model: gemini-4-argon-low
+model: ask
 tier: 1
 ---
 

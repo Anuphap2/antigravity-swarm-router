@@ -1,7 +1,7 @@
 ---
 name: deep-coder
 description: T3 specialist: multi-file refactors, algorithms, concurrency, review.
-model: gemini-4-neon-high
+model: ask
 tier: 3
 ---
 

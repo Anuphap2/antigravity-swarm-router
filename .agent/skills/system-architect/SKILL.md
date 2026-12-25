@@ -1,7 +1,7 @@
 ---
 name: system-architect
 description: T2 specialist: architecture, DB modeling, RCA, line-range splits.
-model: gemini-4-hydrogen-high
+model: ask
 tier: 2
 ---
 
