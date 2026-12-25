@@ -71,6 +71,13 @@ jobs:
           grep -q "claude-sonnet-5-5-low" "$T/AGENTS.md"
           grep -q "model: claude-sonnet-5-5-low" "$T/.agent/skills/board-updater/SKILL.md"
           grep -q "model: claude-sonnet-5-5-low" "$T/.agent/skills/test-runner/SKILL.md"
+          grep -Fq '`TIER_LOW` = `claude-sonnet-5-5-low`' "$T/.agent/skills/swarm-router/SKILL.md"
+
+          bash ./install.sh "$T" --update
+          grep -q "claude-sonnet-5-5-low" "$T/AGENTS.md"
+          grep -q "model: claude-sonnet-5-5-low" "$T/.agent/skills/board-updater/SKILL.md"
+          grep -q "model: claude-sonnet-5-5-low" "$T/.agent/skills/test-runner/SKILL.md"
+          grep -Fq '`TIER_LOW` = `claude-sonnet-5-5-low`' "$T/.agent/skills/swarm-router/SKILL.md"
 
           echo "CUSTOM_AGENTS" > "$T/AGENTS.md"
           mkdir -p "$T/.agent/skills/custom-skill"
@@ -81,6 +88,15 @@ jobs:
           test "$(cat "$T/AGENTS.md")" = "CUSTOM_AGENTS"
           test "$(cat "$T/.agent/skills/custom-skill/SKILL.md")" = "KEEP"
           test -f "$T/.agent/skills/test-runner/SKILL.md"
+          grep -q "model: claude-sonnet-5-5-low" "$T/.agent/skills/board-updater/SKILL.md"
+          grep -q "model: claude-sonnet-5-5-low" "$T/.agent/skills/test-runner/SKILL.md"
+          grep -Fq '`TIER_LOW` = `claude-sonnet-5-5-low`' "$T/.agent/skills/swarm-router/SKILL.md"
+
+          bash ./install.sh "$T" --update --preset quota-saver
+          test "$(cat "$T/AGENTS.md")" = "CUSTOM_AGENTS"
+          grep -q "model: gemini-4-argon-low" "$T/.agent/skills/board-updater/SKILL.md"
+          grep -q "model: gemini-4-argon-low" "$T/.agent/skills/test-runner/SKILL.md"
+          grep -Fq '`TIER_LOW` = `gemini-4-argon-low`' "$T/.agent/skills/swarm-router/SKILL.md"
 
           bash ./install.sh "$T" --uninstall
           test -f "$T/AGENTS.md"
@@ -106,6 +122,13 @@ jobs:
             ./install.ps1 -TargetDir $t -Preset speed-first
             if (-not (Select-String -Path "$t\AGENTS.md" -Pattern "gemini-3.8-flash-low" -Quiet)) { throw "Missing speed-first in AGENTS.md" }
             if (-not (Select-String -Path "$t\.agent\skills\board-updater\SKILL.md" -Pattern "model: gemini-3.8-flash-low" -Quiet)) { throw "Missing speed-first in board-updater" }
+            if (-not (Select-String -Path "$t\.agent\skills\swarm-router\SKILL.md" -SimpleMatch '`TIER_LOW` = `gemini-3.8-flash-low`' -Quiet)) { throw "Missing speed-first in swarm-router" }
+
+            ./install.ps1 -TargetDir $t -Update
+            if (-not (Select-String -Path "$t\AGENTS.md" -Pattern "gemini-3.8-flash-low" -Quiet)) { throw "Update lost speed-first in AGENTS.md" }
+            if (-not (Select-String -Path "$t\.agent\skills\board-updater\SKILL.md" -Pattern "model: gemini-3.8-flash-low" -Quiet)) { throw "Update lost speed-first in board-updater" }
+            if (-not (Select-String -Path "$t\.agent\skills\test-runner\SKILL.md" -Pattern "model: gemini-3.8-flash-low" -Quiet)) { throw "Update lost speed-first in test-runner" }
+            if (-not (Select-String -Path "$t\.agent\skills\swarm-router\SKILL.md" -SimpleMatch '`TIER_LOW` = `gemini-3.8-flash-low`' -Quiet)) { throw "Update lost speed-first in swarm-router" }
 
             Set-Content -Path "$t\AGENTS.md" -Value "CUSTOM_AGENTS"
             New-Item -ItemType Directory -Path "$t\.agent\skills\custom-skill" -Force | Out-Null
@@ -116,6 +139,15 @@ jobs:
             if ((Get-Content "$t\AGENTS.md" -Raw).Trim() -ne "CUSTOM_AGENTS") { throw "Update overwrote AGENTS.md" }
             if (-not (Test-Path "$t\.agent\skills\test-runner\SKILL.md")) { throw "Update did not restore test-runner" }
             if (-not (Test-Path "$t\.agent\skills\custom-skill\SKILL.md")) { throw "Update removed custom skill" }
+            if (-not (Select-String -Path "$t\.agent\skills\board-updater\SKILL.md" -Pattern "model: gemini-3.8-flash-low" -Quiet)) { throw "Update with CUSTOM_AGENTS lost speed-first in board-updater" }
+            if (-not (Select-String -Path "$t\.agent\skills\test-runner\SKILL.md" -Pattern "model: gemini-3.8-flash-low" -Quiet)) { throw "Update with CUSTOM_AGENTS lost speed-first in restored test-runner" }
+            if (-not (Select-String -Path "$t\.agent\skills\swarm-router\SKILL.md" -SimpleMatch '`TIER_LOW` = `gemini-3.8-flash-low`' -Quiet)) { throw "Update with CUSTOM_AGENTS lost speed-first in swarm-router" }
+
+            ./install.ps1 -TargetDir $t -Update -Preset quota-saver
+            if ((Get-Content "$t\AGENTS.md" -Raw).Trim() -ne "CUSTOM_AGENTS") { throw "Update -Preset overwrote AGENTS.md" }
+            if (-not (Select-String -Path "$t\.agent\skills\board-updater\SKILL.md" -Pattern "model: gemini-4-argon-low" -Quiet)) { throw "Update -Preset quota-saver did not switch board-updater" }
+            if (-not (Select-String -Path "$t\.agent\skills\test-runner\SKILL.md" -Pattern "model: gemini-4-argon-low" -Quiet)) { throw "Update -Preset quota-saver did not switch test-runner" }
+            if (-not (Select-String -Path "$t\.agent\skills\swarm-router\SKILL.md" -SimpleMatch '`TIER_LOW` = `gemini-4-argon-low`' -Quiet)) { throw "Update -Preset quota-saver did not switch swarm-router" }
 
             ./install.ps1 -TargetDir $t -Uninstall -Force
             if (Test-Path "$t\AGENTS.md") { throw "Uninstall -Force did not remove AGENTS.md" }

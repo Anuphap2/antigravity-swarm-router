@@ -19,6 +19,34 @@ $PresetMap = @{
 $TierLowModel = $PresetMap[$Preset]
 $PresetExplicit = $PSBoundParameters.ContainsKey("Preset")
 
+function Get-InstalledTierLowModel {
+    param(
+        [string]$TargetRoot
+    )
+
+    $AgentsPath = Join-Path $TargetRoot "AGENTS.md"
+    if (Test-Path -LiteralPath $AgentsPath) {
+        foreach ($Line in [System.IO.File]::ReadAllLines($AgentsPath)) {
+            if ($Line -match '^\|\s*[^|]+\|\s*`TIER_LOW`\s*\|\s*`([^`\s]+)`\s*\|[^|]*\|') {
+                return $Matches[1]
+            }
+        }
+    }
+
+    foreach ($Skill in @("board-updater", "test-runner")) {
+        $SkillMd = Join-Path $TargetRoot ".agent\skills\$Skill\SKILL.md"
+        if (Test-Path -LiteralPath $SkillMd) {
+            foreach ($Line in [System.IO.File]::ReadAllLines($SkillMd)) {
+                if ($Line -match '^model:\s*(\S+)') {
+                    return $Matches[1]
+                }
+            }
+        }
+    }
+
+    return $null
+}
+
 if ($Uninstall) {
     if (-not (Test-Path -LiteralPath $TargetDir)) {
         throw "Target directory does not exist: $TargetDir"
@@ -93,9 +121,21 @@ try {
     $TargetAgents = Join-Path $ResolvedTarget "AGENTS.md"
     $SourceAgents = Join-Path $SourceDir "AGENTS.md"
     $InstalledAgents = $false
+    $PresetLabel = $Preset
 
     if ($Update) {
         Write-Host "[INFO] Update mode: preserving existing AGENTS.md"
+        if (-not $PresetExplicit) {
+            $DetectedModel = Get-InstalledTierLowModel -TargetRoot $ResolvedTarget
+            if ($DetectedModel) {
+                $TierLowModel = $DetectedModel
+                $PresetLabel = "preserved ($TierLowModel)"
+                Write-Host "[INFO] Preserving Tier 1 model: $TierLowModel"
+            } else {
+                $TierLowModel = "gemini-4-argon-low"
+                $PresetLabel = "quota-saver"
+            }
+        }
     } elseif ((Test-Path -LiteralPath $TargetAgents) -and -not $Force) {
         $Answer = Read-Host "[WARN] $TargetAgents already exists. Overwrite? [y/N]"
         if ($Answer -match "^[Yy]$") {
@@ -129,18 +169,16 @@ try {
             }
             Copy-Item -Path (Join-Path $SrcSkill "*") -Destination $DstSkill -Recurse -Force
             if (($TierLowModel -ne "gemini-4-argon-low") -and ($Skill -in @("swarm-router", "board-updater", "test-runner"))) {
-                if (-not $Update -or $PresetExplicit) {
-                    $SkillMd = Join-Path $DstSkill "SKILL.md"
-                    $SkillText = [System.IO.File]::ReadAllText($SkillMd)
-                    [System.IO.File]::WriteAllText($SkillMd, $SkillText.Replace("gemini-4-argon-low", $TierLowModel), [System.Text.UTF8Encoding]::new($false))
-                }
+                $SkillMd = Join-Path $DstSkill "SKILL.md"
+                $SkillText = [System.IO.File]::ReadAllText($SkillMd)
+                [System.IO.File]::WriteAllText($SkillMd, $SkillText.Replace("gemini-4-argon-low", $TierLowModel), [System.Text.UTF8Encoding]::new($false))
             }
             Write-Host "[OK] Installed $DstSkill"
         }
     }
 
     $ModeLabel = if ($Update) { "update" } else { "install" }
-    Write-Host "[DONE] antigravity-swarm-router ($ModeLabel, preset=$Preset) applied to $ResolvedTarget"
+    Write-Host "[DONE] antigravity-swarm-router ($ModeLabel, preset=$PresetLabel) applied to $ResolvedTarget"
 }
 finally {
     if ($TempDir -and (Test-Path -LiteralPath $TempDir)) {

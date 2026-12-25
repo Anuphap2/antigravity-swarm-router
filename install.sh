@@ -92,7 +92,42 @@ replace_in_file() {
   local old="$2"
   local new="$3"
   [[ -f "$file" ]] || return 0
-  sed "s|$old|$new|g" "$file" > "$file.tmp" && mv "$file.tmp" "$file"
+  local escaped_new
+  escaped_new="$(printf '%s\n' "$new" | sed 's/[\&|]/\\&/g')"
+  sed "s|$old|$escaped_new|g" "$file" > "$file.tmp" && mv "$file.tmp" "$file"
+}
+
+detect_installed_tier_low_model() {
+  local target_dir="$1"
+  local line=""
+  local agents_re='^\|[[:space:]]*[^|]+\|[[:space:]]*`TIER_LOW`[[:space:]]*\|[[:space:]]*`([^`[:space:]]+)`[[:space:]]*\|[^|]*\|'
+  local model_re='^model:[[:space:]]*([^[:space:]]+)'
+
+  if [[ -f "$target_dir/AGENTS.md" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      line="${line%$'\r'}"
+      if [[ "$line" =~ $agents_re ]]; then
+        printf '%s\n' "${BASH_REMATCH[1]}"
+        return 0
+      fi
+    done < "$target_dir/AGENTS.md"
+  fi
+
+  local skill skill_md
+  for skill in board-updater test-runner; do
+    skill_md="$target_dir/.agent/skills/$skill/SKILL.md"
+    if [[ -f "$skill_md" ]]; then
+      while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        if [[ "$line" =~ $model_re ]]; then
+          printf '%s\n' "${BASH_REMATCH[1]}"
+          return 0
+        fi
+      done < "$skill_md"
+    fi
+  done
+
+  return 1
 }
 
 if [[ "$MODE" == "uninstall" ]]; then
@@ -163,8 +198,20 @@ else
 fi
 
 INSTALLED_AGENTS=0
+PRESET_LABEL="$PRESET"
 if [[ "$MODE" == "update" ]]; then
   echo "[INFO] Update mode: preserving existing AGENTS.md"
+  if [[ "$PRESET_SET" -eq 0 ]]; then
+    DETECTED_MODEL="$(detect_installed_tier_low_model "$TARGET_DIR" || true)"
+    if [[ -n "$DETECTED_MODEL" ]]; then
+      TIER_LOW_MODEL="$DETECTED_MODEL"
+      PRESET_LABEL="preserved ($TIER_LOW_MODEL)"
+      echo "[INFO] Preserving Tier 1 model: $TIER_LOW_MODEL"
+    else
+      TIER_LOW_MODEL="gemini-4-argon-low"
+      PRESET_LABEL="quota-saver"
+    fi
+  fi
 elif [[ -f "$TARGET_DIR/AGENTS.md" && "$FORCE" -ne 1 ]]; then
   rc=0
   confirm_prompt "[WARN] $TARGET_DIR/AGENTS.md already exists. Overwrite? [y/N]" || rc=$?
@@ -195,12 +242,10 @@ for skill in "${ROUTER_SKILLS[@]}"; do
     mkdir -p "$TARGET_DIR/.agent/skills/$skill"
     cp -R "$SOURCE_DIR/.agent/skills/$skill/." "$TARGET_DIR/.agent/skills/$skill/"
     if [[ "$TIER_LOW_MODEL" != "gemini-4-argon-low" && ( "$skill" == "swarm-router" || "$skill" == "board-updater" || "$skill" == "test-runner" ) ]]; then
-      if [[ "$MODE" == "install" || "$PRESET_SET" -eq 1 ]]; then
-        replace_in_file "$TARGET_DIR/.agent/skills/$skill/SKILL.md" "gemini-4-argon-low" "$TIER_LOW_MODEL"
-      fi
+      replace_in_file "$TARGET_DIR/.agent/skills/$skill/SKILL.md" "gemini-4-argon-low" "$TIER_LOW_MODEL"
     fi
     echo "[OK] Installed $TARGET_DIR/.agent/skills/$skill"
   fi
 done
 
-echo "[DONE] antigravity-swarm-router ($MODE, preset=$PRESET) applied to $TARGET_DIR"
+echo "[DONE] antigravity-swarm-router ($MODE, preset=$PRESET_LABEL) applied to $TARGET_DIR"
